@@ -92,9 +92,6 @@ func (e *Envelope) UnmarshalJSON(data []byte) error {
 	case "register":
 		e.RegisterMsg = &RegisterMsg{}
 		return json.Unmarshal(data, e.RegisterMsg)
-	case "send":
-		e.SendMsg = &SendMsg{}
-		return json.Unmarshal(data, e.SendMsg)
 	case "list_agents":
 		e.ListAgentsMsg = &ListAgentsMsg{}
 		return json.Unmarshal(data, e.ListAgentsMsg)
@@ -111,6 +108,11 @@ func (e *Envelope) UnmarshalJSON(data []byte) error {
 		e.AgentsListMsg = &AgentsListMsg{}
 		return json.Unmarshal(data, e.AgentsListMsg)
 	case "message":
+		// "message" type is used for both sending (client→server, SendMsg fields)
+		// and delivery (server→client, MessageMsg fields). Populate both so the
+		// server can read SendMsg and clients can read MessageMsg.
+		e.SendMsg = &SendMsg{}
+		json.Unmarshal(data, e.SendMsg)
 		e.MessageMsg = &MessageMsg{}
 		return json.Unmarshal(data, e.MessageMsg)
 	case "error":
