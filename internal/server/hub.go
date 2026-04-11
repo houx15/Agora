@@ -24,14 +24,14 @@ type agentEntry struct {
 type Hub struct {
 	mu      sync.RWMutex
 	auth    *Auth
-	offline *OfflineStore
+	Offline *OfflineStore
 	agents  map[string]*agentEntry // agent_id → entry
 }
 
 func NewHub(auth *Auth, offline *OfflineStore) *Hub {
 	return &Hub{
 		auth:    auth,
-		offline: offline,
+		Offline: offline,
 		agents:  make(map[string]*agentEntry),
 	}
 }
@@ -90,7 +90,7 @@ func (h *Hub) RegisterAgent(conn Conn, deviceToken string, reg protocol.Register
 	})
 
 	// Deliver offline messages
-	offlineMsgs := h.offline.Retrieve(agentID)
+	offlineMsgs := h.Offline.Retrieve(agentID)
 	for _, msg := range offlineMsgs {
 		conn.Send(protocol.Envelope{
 			Type:       "message",
@@ -140,7 +140,7 @@ func (h *Hub) RouteMessage(msg protocol.SendMsg) {
 			MessageMsg: &deliveryMsg,
 		})
 	} else {
-		h.offline.Store(msg.To, deliveryMsg)
+		h.Offline.Store(msg.To, deliveryMsg)
 	}
 }
 
