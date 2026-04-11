@@ -37,8 +37,6 @@ func (e Envelope) MarshalJSON() ([]byte, error) {
 		sub = e.AuthMsg
 	case e.RegisterMsg != nil:
 		sub = e.RegisterMsg
-	case e.SendMsg != nil:
-		sub = e.SendMsg
 	case e.ListAgentsMsg != nil:
 		sub = e.ListAgentsMsg
 	case e.RegisteredMsg != nil:
@@ -50,7 +48,11 @@ func (e Envelope) MarshalJSON() ([]byte, error) {
 	case e.AgentsListMsg != nil:
 		sub = e.AgentsListMsg
 	case e.MessageMsg != nil:
+		// MessageMsg before SendMsg: both are populated for type "message",
+		// but MessageMsg has the timestamp field, so prefer it for serialization.
 		sub = e.MessageMsg
+	case e.SendMsg != nil:
+		sub = e.SendMsg
 	case e.ErrorMsg != nil:
 		sub = e.ErrorMsg
 	}
