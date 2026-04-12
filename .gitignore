@@ -8,6 +8,10 @@
 .claude/*.local.*
 CLAUDE.local.md
 
+# tdd-guardian generated artifacts
+.claude/tdd-guardian/state.json
+.claude/tdd-guardian/coverage.out
+
 # Codex CLI - local files (sessions, logs, config)
 .codex/*
 !.codex/skills/

@@ -1,0 +1,24 @@
+{
+  "enabled": true,
+  "stack": "go",
+  "packageManager": "go",
+  "testCommand": "go test ./... -count=1 -timeout 60s",
+  "coverageCommand": "go test ./... -count=1 -timeout 60s -coverprofile=.claude/tdd-guardian/coverage.out -covermode=atomic",
+  "coverageSummaryPath": ".claude/tdd-guardian/coverage.out",
+  "coverageReportCommand": "go tool cover -func=.claude/tdd-guardian/coverage.out",
+  "mutationCommand": null,
+  "thresholds": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100,
+    "statements": 100
+  },
+  "excludePatterns": [
+    "cmd/**",
+    "internal/client/connect.go"
+  ],
+  "notes": [
+    "cmd/** excluded: cobra wiring with minimal logic, verified via smoke test",
+    "connect.go excluded: blocking network loop, verified via integration tests"
+  ]
+}

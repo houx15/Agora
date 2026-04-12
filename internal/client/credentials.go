@@ -14,8 +14,10 @@ type Credentials struct {
 	PairedAt    string `json:"paired_at"`
 }
 
+var userHomeDir = os.UserHomeDir
+
 func DefaultCredentialsPath() string {
-	home, err := os.UserHomeDir()
+	home, err := userHomeDir()
 	if err != nil {
 		return filepath.Join(".", ".agora", "credentials.json")
 	}
