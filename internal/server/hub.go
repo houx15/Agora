@@ -102,8 +102,27 @@ func (h *Hub) RegisterAgent(conn Conn, deviceToken string, reg protocol.Register
 }
 
 func (h *Hub) UnregisterAgent(agentID string) {
+	h.unregister(agentID, nil)
+}
+
+// UnregisterConn removes agentID from the registry only if the entry's
+// connection matches the provided conn. This prevents a replacement race:
+// when a second connection registers under the same agentID, the first
+// handler's deferred cleanup must not delete the replacement entry.
+func (h *Hub) UnregisterConn(agentID string, conn Conn) {
+	h.unregister(agentID, conn)
+}
+
+func (h *Hub) unregister(agentID string, expectedConn Conn) {
 	h.mu.Lock()
 	entry, ok := h.agents[agentID]
+	// If expectedConn is provided, only unregister when it matches. A
+	// mismatch means the agent has already been replaced by a new
+	// connection — leave the replacement alone.
+	if ok && expectedConn != nil && entry.conn != expectedConn {
+		h.mu.Unlock()
+		return
+	}
 	if ok {
 		delete(h.agents, agentID)
 		entry.conn.Close()

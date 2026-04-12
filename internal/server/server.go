@@ -118,7 +118,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	defer s.hub.UnregisterAgent(agentID)
+	defer s.hub.UnregisterConn(agentID, conn)
 
 	// Message loop
 	for {

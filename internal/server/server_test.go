@@ -301,10 +301,15 @@ func TestHandleListAgents_Empty(t *testing.T) {
 	ts, auth, _ := newTestServer(t)
 	tok := mintToken(t, auth, "x")
 	resp := doReq(t, ts, "GET", "/agents", tok, nil)
-	var out map[string]interface{}
+	if resp.StatusCode != 200 {
+		t.Fatalf("status: %d", resp.StatusCode)
+	}
+	var out struct {
+		Agents []protocol.AgentInfo `json:"agents"`
+	}
 	readJSON(t, resp, &out)
-	if _, ok := out["agents"]; !ok {
-		t.Fatalf("missing agents key")
+	if len(out.Agents) != 0 {
+		t.Fatalf("len = %d, want 0", len(out.Agents))
 	}
 }
 
@@ -351,6 +356,10 @@ func TestHandleSendMessage_DeliversToOnline(t *testing.T) {
 		}
 		if env.MessageMsg == nil || env.MessageMsg.Content != "hi" {
 			t.Fatalf("bad content")
+		}
+		// Lock the same regression as WS path: server must stamp timestamp.
+		if env.MessageMsg.Timestamp.IsZero() {
+			t.Fatal("timestamp is zero; server must stamp it")
 		}
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("timeout")
@@ -423,10 +432,12 @@ func TestHandleGetMessages_EmptyReturnsEmptyArray(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
-	var out map[string]interface{}
+	var out struct {
+		Messages []protocol.MessageMsg `json:"messages"`
+	}
 	readJSON(t, resp, &out)
-	if _, ok := out["messages"]; !ok {
-		t.Fatalf("missing messages")
+	if len(out.Messages) != 0 {
+		t.Fatalf("len = %d, want 0", len(out.Messages))
 	}
 }
 
@@ -490,15 +501,27 @@ func TestHandleAdminInvite_WrongMethod405(t *testing.T) {
 
 func TestHandleAdminDevices_GetLists(t *testing.T) {
 	ts, auth, _ := newTestServer(t)
-	mintToken(t, auth, "a")
-	mintToken(t, auth, "b")
+	mintToken(t, auth, "laptop-a")
+	mintToken(t, auth, "laptop-b")
 	resp := doReq(t, ts, "GET", "/admin/devices", "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status: %d", resp.StatusCode)
+	}
 	var out struct {
 		Devices []DeviceInfo `json:"devices"`
 	}
 	readJSON(t, resp, &out)
 	if len(out.Devices) != 2 {
 		t.Fatalf("want 2, got %d", len(out.Devices))
+	}
+	// Assert the actual device names round-trip — a stub returning two
+	// arbitrary devices would fail here.
+	names := map[string]bool{}
+	for _, d := range out.Devices {
+		names[d.Name] = true
+	}
+	if !names["laptop-a"] || !names["laptop-b"] {
+		t.Fatalf("names = %v, want both laptop-a and laptop-b", names)
 	}
 }
 
@@ -738,6 +761,32 @@ func TestHandleWebSocket_DuplicateRegisterReplaces(t *testing.T) {
 	}
 	if env.Type != "registered" {
 		t.Errorf("type = %q, want registered", env.Type)
+	}
+
+	// The hub must show exactly one entry for alice/a, with the "second"
+	// description, proving replacement (not duplication).
+	agents := hub.ListAgents("")
+	count := 0
+	var aliceDesc string
+	for _, a := range agents {
+		if a.AgentID == "alice/a" {
+			count++
+			aliceDesc = a.Description
+		}
+	}
+	if count != 1 {
+		t.Fatalf("alice/a entries = %d, want 1", count)
+	}
+	if aliceDesc != "second" {
+		t.Errorf("description = %q, want %q (replacement should win)", aliceDesc, "second")
+	}
+
+	// c1 should have been closed by the hub during replacement. A read on
+	// it should fail (or return a close frame).
+	c1.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	var stray protocol.Envelope
+	if err := c1.ReadJSON(&stray); err == nil {
+		t.Error("c1 should have been closed, but a read succeeded")
 	}
 }
 
