@@ -226,8 +226,26 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// Validate that `from` is an agent currently registered by this device.
 	// This prevents a client holding a valid device token from spoofing
 	// messages as other agents.
+	//
+	// If `from` is empty, auto-infer it when the device has exactly one
+	// registered agent. This is the common CLI case: `agora send` doesn't
+	// take a --from flag; the caller is implicitly the single agent the
+	// local connect loop registered.
 	owned := s.hub.AgentsForDevice(token)
-	if !owned[msg.From] {
+	if msg.From == "" {
+		switch len(owned) {
+		case 0:
+			http.Error(w, "no agent registered for this device; run `agora connect` first", http.StatusBadRequest)
+			return
+		case 1:
+			for id := range owned {
+				msg.From = id
+			}
+		default:
+			http.Error(w, "multiple agents registered for this device; specify `from`", http.StatusBadRequest)
+			return
+		}
+	} else if !owned[msg.From] {
 		http.Error(w, "from not owned by device", http.StatusForbidden)
 		return
 	}

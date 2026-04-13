@@ -444,15 +444,85 @@ func TestHandleSendMessage_AllowsOwnFrom(t *testing.T) {
 	}
 }
 
-func TestHandleSendMessage_MissingFromRejected(t *testing.T) {
+func TestHandleSendMessage_EmptyFromNoAgentsReturns400(t *testing.T) {
 	ts, auth, _ := newTestServer(t)
 	tok := mintToken(t, auth, "x")
 	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
 		"to":      "x/y",
 		"content": "no from",
 	})
-	if resp.StatusCode != 403 {
-		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != 400 {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	body := readBody(t, resp)
+	if !strings.Contains(body, "no agent registered") {
+		t.Errorf("body = %q, want to contain 'no agent registered'", body)
+	}
+}
+
+func TestHandleSendMessage_EmptyFromSingleAgentAutoInfers(t *testing.T) {
+	ts, auth, hub := newTestServer(t)
+	tok := mintToken(t, auth, "x")
+
+	// Register one agent under this device
+	senderConn := newChanConn()
+	hub.RegisterAgent(senderConn, tok, protocol.RegisterMsg{
+		Owner: "alice", Name: "sender", Project: "p",
+	})
+	<-senderConn.ch // drain registered
+
+	// Register the recipient under a different device
+	recvTok := mintToken(t, auth, "recv-dev")
+	recvConn := newChanConn()
+	hub.RegisterAgent(recvConn, recvTok, protocol.RegisterMsg{
+		Owner: "bob", Name: "recv", Project: "p",
+	})
+	<-recvConn.ch // drain registered
+
+	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"to":      "bob/recv",
+		"content": "auto-inferred",
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	// Recipient receives the message, From rewritten to alice/sender
+	select {
+	case env := <-recvConn.ch:
+		if env.MessageMsg == nil || env.MessageMsg.Content != "auto-inferred" {
+			t.Fatalf("bad message: %+v", env)
+		}
+		if env.MessageMsg.From != "alice/sender" {
+			t.Errorf("from = %q, want %q (auto-inferred)", env.MessageMsg.From, "alice/sender")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timeout")
+	}
+}
+
+func TestHandleSendMessage_EmptyFromMultipleAgentsReturns400(t *testing.T) {
+	ts, auth, hub := newTestServer(t)
+	tok := mintToken(t, auth, "x")
+
+	// Register two agents under the same device
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+		Owner: "alice", Name: "a1", Project: "p",
+	})
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+		Owner: "alice", Name: "a2", Project: "p",
+	})
+
+	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"to":      "x/y",
+		"content": "ambiguous",
+	})
+	if resp.StatusCode != 400 {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	body := readBody(t, resp)
+	if !strings.Contains(body, "multiple agents") {
+		t.Errorf("body = %q, want to contain 'multiple agents'", body)
 	}
 }
 
