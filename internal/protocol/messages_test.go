@@ -197,6 +197,23 @@ func TestEnvelopeMarshal_DispatchesByPopulatedPointer(t *testing.T) {
 	}
 }
 
+func TestEnvelopeMarshal_EmptySubEmitsOnlyType(t *testing.T) {
+	// ListAgentsMsg has only omitempty fields, so an empty one marshals to
+	// "{}". Envelope marshal should short-circuit and return just {"type":...}.
+	env := Envelope{Type: "list_agents", ListAgentsMsg: &ListAgentsMsg{}}
+	data, err := json.Marshal(env)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(m) != 1 || m["type"] != "list_agents" {
+		t.Errorf("want only type=list_agents, got %v", m)
+	}
+}
+
 func TestEnvelopeMarshal_EmptyEnvelopeEmitsOnlyType(t *testing.T) {
 	env := Envelope{Type: "heartbeat"}
 	data, err := json.Marshal(env)
@@ -326,6 +343,18 @@ func TestEnvelopeUnmarshal_InvalidJSONReturnsError(t *testing.T) {
 	var env Envelope
 	if err := json.Unmarshal([]byte(`{bad`), &env); err == nil {
 		t.Errorf("expected error for invalid JSON")
+	}
+}
+
+func TestEnvelopeUnmarshal_FirstPassTypeMismatchReturnsError(t *testing.T) {
+	// Call UnmarshalJSON directly with a JSON value that is syntactically
+	// valid but cannot be decoded into the {Type string} first-pass struct
+	// (e.g. an array). The top-level json.Unmarshal would reject this before
+	// delegating, so to exercise the first-pass error branch we invoke the
+	// custom UnmarshalJSON method directly.
+	var env Envelope
+	if err := env.UnmarshalJSON([]byte(`[1,2,3]`)); err == nil {
+		t.Errorf("expected error from first-pass unmarshal")
 	}
 }
 

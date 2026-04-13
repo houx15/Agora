@@ -36,7 +36,22 @@ func NewHub(auth *Auth, offline *OfflineStore) *Hub {
 	}
 }
 
-func (h *Hub) RegisterAgent(conn Conn, deviceToken string, reg protocol.RegisterMsg) error {
+// AgentsForDevice returns the set of agent IDs currently registered by the
+// given device token. Used by the HTTP path to validate that a claimed
+// `from` belongs to the authenticated device.
+func (h *Hub) AgentsForDevice(deviceToken string) map[string]bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make(map[string]bool)
+	for id, entry := range h.agents {
+		if entry.deviceToken == deviceToken {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+func (h *Hub) RegisterAgent(conn Conn, deviceToken string, reg protocol.RegisterMsg) {
 	agentID := fmt.Sprintf("%s/%s", reg.Owner, reg.Name)
 	now := time.Now()
 
@@ -97,8 +112,6 @@ func (h *Hub) RegisterAgent(conn Conn, deviceToken string, reg protocol.Register
 			MessageMsg: &msg,
 		})
 	}
-
-	return nil
 }
 
 func (h *Hub) UnregisterAgent(agentID string) {

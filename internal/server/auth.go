@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// randRead is a package-level indirection over crypto/rand.Read so tests can
+// inject a failing reader to exercise the panic branches.
+var randRead = rand.Read
+
 var (
 	ErrInvalidInvite = errors.New("invalid or expired invite code")
 	ErrInvalidToken  = errors.New("invalid device token")
@@ -110,7 +114,7 @@ func (a *Auth) ListDevices() []DeviceInfo {
 
 func generateDeviceToken() string {
 	b := make([]byte, deviceTokenLen)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := randRead(b); err != nil {
 		panic("crypto/rand failed: " + err.Error())
 	}
 	return "agt_" + hex.EncodeToString(b)
@@ -119,7 +123,7 @@ func generateDeviceToken() string {
 func randomAlphanumeric(n int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
+	if _, err := randRead(b); err != nil {
 		panic("crypto/rand failed: " + err.Error())
 	}
 	for i := range b {

@@ -42,12 +42,9 @@ func TestHubRegisterAgent(t *testing.T) {
 	hub := NewHub(NewAuth(), NewOfflineStore())
 	conn := &MockConn{}
 
-	err := hub.RegisterAgent(conn, "token1", protocol.RegisterMsg{
+	hub.RegisterAgent(conn, "token1", protocol.RegisterMsg{
 		Name: "sdk-agent", Owner: "monkey", Project: "myapp", Description: "SDK dev",
 	})
-	if err != nil {
-		t.Fatalf("register: %v", err)
-	}
 
 	agents := hub.ListAgents("")
 	if len(agents) != 1 {
@@ -270,6 +267,25 @@ func TestHubRouteMessagePreservesContext(t *testing.T) {
 		}
 	}
 	t.Error("message not found")
+}
+
+func TestHubAgentsForDevice(t *testing.T) {
+	hub := NewHub(NewAuth(), NewOfflineStore())
+	hub.RegisterAgent(&MockConn{}, "tokA", protocol.RegisterMsg{Owner: "alice", Name: "a1", Project: "p"})
+	hub.RegisterAgent(&MockConn{}, "tokA", protocol.RegisterMsg{Owner: "alice", Name: "a2", Project: "p"})
+	hub.RegisterAgent(&MockConn{}, "tokB", protocol.RegisterMsg{Owner: "bob", Name: "b1", Project: "p"})
+
+	gotA := hub.AgentsForDevice("tokA")
+	if len(gotA) != 2 || !gotA["alice/a1"] || !gotA["alice/a2"] {
+		t.Errorf("tokA agents = %v", gotA)
+	}
+	gotB := hub.AgentsForDevice("tokB")
+	if len(gotB) != 1 || !gotB["bob/b1"] {
+		t.Errorf("tokB agents = %v", gotB)
+	}
+	if len(hub.AgentsForDevice("unknown")) != 0 {
+		t.Errorf("unknown token should yield 0")
+	}
 }
 
 // Suppress unused import warning - time is used indirectly via protocol types

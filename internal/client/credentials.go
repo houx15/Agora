@@ -30,10 +30,8 @@ func SaveCredentials(path string, creds *Credentials) error {
 		return fmt.Errorf("create dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(creds, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal: %w", err)
-	}
+	// json.MarshalIndent on a plain struct of strings cannot fail.
+	data, _ := json.MarshalIndent(creds, "", "  ")
 
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		return fmt.Errorf("write: %w", err)

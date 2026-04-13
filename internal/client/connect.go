@@ -23,12 +23,19 @@ type ConnectOptions struct {
 	Description string
 }
 
-func Connect(opts ConnectOptions) error {
-	// Convert http(s) URL to ws(s)
-	wsURL := opts.ServerURL
+// normalizeWSURL converts an http(s) server URL into the corresponding
+// ws(s) WebSocket endpoint URL with a "/ws" suffix. Already-ws URLs are
+// accepted as-is (minus any trailing slash).
+func normalizeWSURL(serverURL string) string {
+	wsURL := serverURL
 	wsURL = strings.Replace(wsURL, "https://", "wss://", 1)
 	wsURL = strings.Replace(wsURL, "http://", "ws://", 1)
 	wsURL = strings.TrimRight(wsURL, "/") + "/ws"
+	return wsURL
+}
+
+func Connect(opts ConnectOptions) error {
+	wsURL := normalizeWSURL(opts.ServerURL)
 
 	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err != nil {

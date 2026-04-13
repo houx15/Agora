@@ -1,9 +1,36 @@
 package server
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
+
+func TestGenerateDeviceToken_PanicsOnRandError(t *testing.T) {
+	orig := randRead
+	randRead = func(b []byte) (int, error) { return 0, errors.New("no entropy") }
+	defer func() { randRead = orig }()
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	_ = generateDeviceToken()
+}
+
+func TestRandomAlphanumeric_PanicsOnRandError(t *testing.T) {
+	orig := randRead
+	randRead = func(b []byte) (int, error) { return 0, errors.New("no entropy") }
+	defer func() { randRead = orig }()
+
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	_ = randomAlphanumeric(8)
+}
 
 func TestCreateInvite(t *testing.T) {
 	auth := NewAuth()

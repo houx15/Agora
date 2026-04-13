@@ -254,11 +254,9 @@ func TestAuthenticateHTTP_ValidToken(t *testing.T) {
 func registerHubAgent(t *testing.T, hub *Hub, auth *Auth, owner, name, project string) {
 	t.Helper()
 	tok := mintToken(t, auth, name)
-	if err := hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
 		Owner: owner, Name: name, Project: project,
-	}); err != nil {
-		t.Fatalf("register: %v", err)
-	}
+	})
 }
 
 func TestHandleListAgents_Populated(t *testing.T) {
@@ -327,16 +325,20 @@ func TestHandleListAgents_WrongMethod405(t *testing.T) {
 func TestHandleSendMessage_DeliversToOnline(t *testing.T) {
 	ts, auth, hub := newTestServer(t)
 	tok := mintToken(t, auth, "x")
+	// Register sender agent "ownerA/nameA" under tok so the HTTP POST is
+	// allowed to claim from="ownerA/nameA".
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+		Owner: "ownerA", Name: "nameA", Project: "p",
+	})
 	bConn := newChanConn()
-	if err := hub.RegisterAgent(bConn, mintToken(t, auth, "b"), protocol.RegisterMsg{
+	hub.RegisterAgent(bConn, mintToken(t, auth, "b"), protocol.RegisterMsg{
 		Owner: "ownerB", Name: "nameB", Project: "p",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	// drain registered envelope
 	<-bConn.ch
 
 	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"from":    "ownerA/nameA",
 		"to":      "ownerB/nameB",
 		"content": "hi",
 	})
@@ -369,7 +371,11 @@ func TestHandleSendMessage_DeliversToOnline(t *testing.T) {
 func TestHandleSendMessage_OfflineStored(t *testing.T) {
 	ts, auth, hub := newTestServer(t)
 	tok := mintToken(t, auth, "x")
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+		Owner: "sender", Name: "s", Project: "p",
+	})
 	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"from":    "sender/s",
 		"to":      "owner/absent",
 		"content": "hi",
 	})
@@ -396,6 +402,57 @@ func TestHandleSendMessage_Unauthed(t *testing.T) {
 	resp := doReq(t, ts, "POST", "/message", "", map[string]string{"to": "x/y", "content": "z"})
 	if resp.StatusCode != 401 {
 		t.Fatalf("status: %d", resp.StatusCode)
+	}
+}
+
+func TestHandleSendMessage_RejectsSpoofedFrom(t *testing.T) {
+	ts, auth, hub := newTestServer(t)
+	tokA := mintToken(t, auth, "a")
+	tokB := mintToken(t, auth, "b")
+	// Register "alice/a" under tokA
+	hub.RegisterAgent(newChanConn(), tokA, protocol.RegisterMsg{
+		Owner: "alice", Name: "a", Project: "p",
+	})
+	// tokB tries to spoof from="alice/a"
+	resp := doReq(t, ts, "POST", "/message", tokB, map[string]interface{}{
+		"from":    "alice/a",
+		"to":      "x/y",
+		"content": "spoof",
+	})
+	if resp.StatusCode != 403 {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestHandleSendMessage_AllowsOwnFrom(t *testing.T) {
+	ts, auth, hub := newTestServer(t)
+	tok := mintToken(t, auth, "x")
+	hub.RegisterAgent(newChanConn(), tok, protocol.RegisterMsg{
+		Owner: "owner", Name: "a", Project: "p",
+	})
+	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"from":    "owner/a",
+		"to":      "x/y",
+		"content": "ok",
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	msgs := hub.Offline.Retrieve("x/y")
+	if len(msgs) != 1 || msgs[0].Content != "ok" {
+		t.Fatalf("offline msgs = %+v", msgs)
+	}
+}
+
+func TestHandleSendMessage_MissingFromRejected(t *testing.T) {
+	ts, auth, _ := newTestServer(t)
+	tok := mintToken(t, auth, "x")
+	resp := doReq(t, ts, "POST", "/message", tok, map[string]interface{}{
+		"to":      "x/y",
+		"content": "no from",
+	})
+	if resp.StatusCode != 403 {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
 }
 
@@ -797,6 +854,8 @@ func TestWsConn_SendIsSerialized(t *testing.T) {
 	tokA := mintToken(t, auth, "a")
 	tokB := mintToken(t, auth, "b")
 	httpTok := mintToken(t, auth, "http")
+	// Register an HTTP sender agent under httpTok so we can claim from.
+	_ = dialAndHandshake(t, ts, httpTok, protocol.RegisterMsg{Owner: "http", Name: "sender", Project: "p"})
 	_ = dialAndHandshake(t, ts, tokA, protocol.RegisterMsg{Owner: "alice", Name: "a", Project: "p"})
 	cB := dialAndHandshake(t, ts, tokB, protocol.RegisterMsg{Owner: "bob", Name: "b", Project: "p"})
 
@@ -807,6 +866,7 @@ func TestWsConn_SendIsSerialized(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			body := map[string]interface{}{
+				"from":    "http/sender",
 				"to":      "bob/b",
 				"content": "msg-" + itoa(i),
 			}

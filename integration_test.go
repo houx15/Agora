@@ -224,6 +224,13 @@ func TestIntegrationHTTPSendMessage(t *testing.T) {
 	code2 := auth.CreateInvite()
 	token2 := pairDevice(t, ts, code2, "dev2")
 
+	// A connects via WebSocket under token1 so token1 owns "alice/agent-a".
+	wsA := connectAgent(t, ts, token1, protocol.RegisterMsg{
+		Name: "agent-a", Owner: "alice", Project: "p", Description: "A",
+	})
+	defer wsA.Close()
+	readEnvelope(t, wsA) // registered
+
 	// B connects via WebSocket
 	wsB := connectAgent(t, ts, token2, protocol.RegisterMsg{
 		Name: "agent-b", Owner: "bob", Project: "p", Description: "B",

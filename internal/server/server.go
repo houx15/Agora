@@ -111,13 +111,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn := &wsConn{conn: ws}
 	agentID := fmt.Sprintf("%s/%s", regEnv.RegisterMsg.Owner, regEnv.RegisterMsg.Name)
 
-	if err := s.hub.RegisterAgent(conn, deviceToken, *regEnv.RegisterMsg); err != nil {
-		ws.WriteJSON(protocol.Envelope{
-			Type:     "error",
-			ErrorMsg: &protocol.ErrorMsg{Error: err.Error()},
-		})
-		return
-	}
+	s.hub.RegisterAgent(conn, deviceToken, *regEnv.RegisterMsg)
 	defer s.hub.UnregisterConn(agentID, conn)
 
 	// Message loop
@@ -177,12 +171,22 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authenticateHTTP(r *http.Request) bool {
+	_, ok := s.bearerToken(r)
+	return ok
+}
+
+// bearerToken extracts and validates a bearer token from the Authorization
+// header. Returns the token and true on success.
+func (s *Server) bearerToken(r *http.Request) (string, bool) {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
-		return false
+		return "", false
 	}
 	token := strings.TrimPrefix(auth, "Bearer ")
-	return s.auth.ValidateToken(token)
+	if !s.auth.ValidateToken(token) {
+		return "", false
+	}
+	return token, true
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +211,8 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.authenticateHTTP(r) {
+	token, ok := s.bearerToken(r)
+	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -215,6 +220,15 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	var msg protocol.SendMsg
 	if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	// Validate that `from` is an agent currently registered by this device.
+	// This prevents a client holding a valid device token from spoofing
+	// messages as other agents.
+	owned := s.hub.AgentsForDevice(token)
+	if !owned[msg.From] {
+		http.Error(w, "from not owned by device", http.StatusForbidden)
 		return
 	}
 

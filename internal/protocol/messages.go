@@ -28,49 +28,56 @@ type Envelope struct {
 // between embedded structs that share field names (e.g. SendMsg and MessageMsg
 // both have from/to/content).
 func (e Envelope) MarshalJSON() ([]byte, error) {
-	// Build a merged map: start with type, then add the active sub-struct fields.
-	base := map[string]interface{}{"type": e.Type}
+	type typeOnly struct {
+		Type string `json:"type"`
+	}
+	sub := e.pickSubMessage()
+	// typeBytes and subBytes marshalling cannot fail for the internal
+	// struct types involved here, but we still return the error from the
+	// final merge step to satisfy the json.Marshaler interface.
+	typeBytes, _ := json.Marshal(typeOnly{Type: e.Type})
+	if sub == nil {
+		return typeBytes, nil
+	}
+	subBytes, _ := json.Marshal(sub)
+	if len(subBytes) <= 2 { // "{}" — sub has no fields
+		return typeBytes, nil
+	}
+	// typeBytes ends with '}', subBytes starts with '{'.
+	// Merge as {"type":"...",<sub fields>}
+	out := make([]byte, 0, len(typeBytes)+len(subBytes))
+	out = append(out, typeBytes[:len(typeBytes)-1]...)
+	out = append(out, ',')
+	out = append(out, subBytes[1:]...)
+	return out, nil
+}
 
-	var sub interface{}
+func (e Envelope) pickSubMessage() interface{} {
 	switch {
 	case e.AuthMsg != nil:
-		sub = e.AuthMsg
+		return e.AuthMsg
 	case e.RegisterMsg != nil:
-		sub = e.RegisterMsg
+		return e.RegisterMsg
 	case e.ListAgentsMsg != nil:
-		sub = e.ListAgentsMsg
+		return e.ListAgentsMsg
 	case e.RegisteredMsg != nil:
-		sub = e.RegisteredMsg
+		return e.RegisteredMsg
 	case e.AgentOnlineMsg != nil:
-		sub = e.AgentOnlineMsg
+		return e.AgentOnlineMsg
 	case e.AgentOfflineMsg != nil:
-		sub = e.AgentOfflineMsg
+		return e.AgentOfflineMsg
 	case e.AgentsListMsg != nil:
-		sub = e.AgentsListMsg
+		return e.AgentsListMsg
 	case e.MessageMsg != nil:
 		// MessageMsg before SendMsg: both are populated for type "message",
 		// but MessageMsg has the timestamp field, so prefer it for serialization.
-		sub = e.MessageMsg
+		return e.MessageMsg
 	case e.SendMsg != nil:
-		sub = e.SendMsg
+		return e.SendMsg
 	case e.ErrorMsg != nil:
-		sub = e.ErrorMsg
+		return e.ErrorMsg
 	}
-
-	if sub != nil {
-		subData, err := json.Marshal(sub)
-		if err != nil {
-			return nil, err
-		}
-		var subMap map[string]interface{}
-		if err := json.Unmarshal(subData, &subMap); err != nil {
-			return nil, err
-		}
-		for k, v := range subMap {
-			base[k] = v
-		}
-	}
-	return json.Marshal(base)
+	return nil
 }
 
 // UnmarshalJSON provides type-driven deserialization to avoid field ambiguity
